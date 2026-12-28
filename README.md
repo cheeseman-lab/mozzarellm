@@ -20,7 +20,9 @@ python -m pip install "mozzarellm @ git+https://github.com/cheeseman-lab/mozzare
 
 Claude models work out of the box; add `[openai]` or `[gemini]` to the requirement for those
 providers (`"mozzarellm[openai] @ git+..."`). For development, clone the repo and run
-`conda env create -f environment.yml && python -m pip install -e ".[dev]"`.
+`conda env create -f environment.yml && conda activate mozzarellm && python -m pip install -e ".[dev]"`
+(include `bench` — `python -m pip install -e ".[dev,bench]"` — if running the optional GEPA
+prompt-optimization scripts in `benchmarks/workflow/`).
 
 Put an `ANTHROPIC_API_KEY` in a `.env` file, then open
 [`examples/analyze_clusters.ipynb`](examples/analyze_clusters.ipynb). It runs three worked

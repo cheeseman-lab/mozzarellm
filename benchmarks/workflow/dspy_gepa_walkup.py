@@ -30,6 +30,7 @@ advancing to the next stage — mirroring the human-gated walkup protocol in
          and compares the GEPA candidate against `empty/prior` over 2 replicates
          on the train fold before locking.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,9 +42,10 @@ import sqlite3
 import sys
 import time
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -217,7 +219,9 @@ def _is_raw_identifier(gene: str) -> bool:
 
 def _load_bundle_gene_meta(bundle_path: Path) -> dict[str, dict[str, Any]]:
     data = json.loads(bundle_path.read_text())
-    genes_list = data.get("cluster_genes") or data.get("genes") or data.get("gene_annotations") or []
+    genes_list = (
+        data.get("cluster_genes") or data.get("genes") or data.get("gene_annotations") or []
+    )
     if isinstance(genes_list, dict):
         items = [(k, v) for k, v in genes_list.items()]
     else:
@@ -233,9 +237,7 @@ def _load_bundle_gene_meta(bundle_path: Path) -> dict[str, dict[str, Any]]:
             continue
         if isinstance(obj, dict):
             txt = str(
-                obj.get("affinage_functional_annotation")
-                or obj.get("functional_annotation")
-                or ""
+                obj.get("affinage_functional_annotation") or obj.get("functional_annotation") or ""
             ).strip()
             acc = str(obj.get("accession") or "").upper()
         else:
@@ -244,7 +246,10 @@ def _load_bundle_gene_meta(bundle_path: Path) -> dict[str, dict[str, Any]]:
         meta[g] = {
             "word_count": len(txt.split()) if txt else 0,
             "is_raw_id": _is_raw_identifier(g),
-            "is_nt": ("NON_TARGETING" in acc) or ("NONTARGET" in g) or g.startswith("NT_") or g.startswith("CTRL"),
+            "is_nt": ("NON_TARGETING" in acc)
+            or ("NONTARGET" in g)
+            or g.startswith("NT_")
+            or g.startswith("CTRL"),
         }
     return meta
 
@@ -271,8 +276,16 @@ def load_cluster_instances() -> tuple[list[ClusterInst], list[ClusterInst], set[
         gg: dict[str, tuple[str, str]] = {}
         for _, row in sub.iterrows():
             g = str(row["gene"]).strip().upper()
-            cc = str(row["consensus_class"]).strip().upper() if pd.notna(row["consensus_class"]) else ""
-            cs = str(row["consensus_subclass"]).strip().upper() if pd.notna(row["consensus_subclass"]) else ""
+            cc = (
+                str(row["consensus_class"]).strip().upper()
+                if pd.notna(row["consensus_class"])
+                else ""
+            )
+            cs = (
+                str(row["consensus_subclass"]).strip().upper()
+                if pd.notna(row["consensus_subclass"])
+                else ""
+            )
             if cc in CLASSES:
                 gg[g] = (cc, cs)
         gold_coh = coh_map.get((screen, str(cid)), "Low" if role == "abstain" else "Medium")
@@ -293,7 +306,21 @@ def load_cluster_instances() -> tuple[list[ClusterInst], list[ClusterInst], set[
     val = [_build(i + 1, s, "ValCluster") for i, s in enumerate(VAL_CLUSTERS)]
 
     # Collect every training gene symbol (len >= 3, excluding common English stopwords) for hard leak guard
-    stopwords = {"ALL", "AND", "ARE", "BUT", "CAN", "FOR", "HAS", "LOW", "NOT", "ONE", "SET", "THE", "USE"}
+    stopwords = {
+        "ALL",
+        "AND",
+        "ARE",
+        "BUT",
+        "CAN",
+        "FOR",
+        "HAS",
+        "LOW",
+        "NOT",
+        "ONE",
+        "SET",
+        "THE",
+        "USE",
+    }
     train_genes: set[str] = set()
     for inst in train:
         for g in set(inst.bundle_genes) | set(inst.gold_genes):
@@ -410,8 +437,14 @@ def score_cluster_for_stage(
     )
 
     if inst.role == "abstain":
-        is_nt_cluster = sum(1 for v in inst.bundle_genes.values() if v.get("is_nt")) > (0.5 * n_bundle)
-        kind = "nontargeting-control cluster" if is_nt_cluster else "heterogeneous incoherent cluster (<30% coherent)"
+        is_nt_cluster = sum(1 for v in inst.bundle_genes.values() if v.get("is_nt")) > (
+            0.5 * n_bundle
+        )
+        kind = (
+            "nontargeting-control cluster"
+            if is_nt_cluster
+            else "heterogeneous incoherent cluster (<30% coherent)"
+        )
         ok = conf.lower() == "low" and ("no coherent" in dom.lower()) and n_listed == 0
         # Stage-weighted score on abstain decoys
         if stage in ("CAT", "PCC"):
@@ -477,23 +510,21 @@ def score_cluster_for_stage(
                 anon_cat_notes.append(
                     f"Gene#{idx:02d} ({id_kind}, bundle_words={wc}): predicted {pc}, gold {gc}"
                 )
-        if gc == "NOVEL_ROLE" and gs:
-            if pc == "NOVEL_ROLE":
-                nov_tot += 1
-                if ps == gs:
-                    nov_ok += 1
-                else:
-                    nov_conf[f"{gs}->{ps or 'NONE'}"] += 1
-        if gc == "UNCHARACTERIZED" and gs:
-            if pc == "UNCHARACTERIZED":
-                unc_tot += 1
-                if ps == gs:
-                    unc_ok += 1
-                else:
-                    unc_conf[f"{gs}->{ps or 'NONE'}"] += 1
-                    anon_unc_notes.append(
-                        f"Gene#{idx:02d} ({id_kind}, bundle_words={wc}): predicted {ps or 'NONE'}, gold {gs}"
-                    )
+        if gc == "NOVEL_ROLE" and gs and pc == "NOVEL_ROLE":
+            nov_tot += 1
+            if ps == gs:
+                nov_ok += 1
+            else:
+                nov_conf[f"{gs}->{ps or 'NONE'}"] += 1
+        if gc == "UNCHARACTERIZED" and gs and pc == "UNCHARACTERIZED":
+            unc_tot += 1
+            if ps == gs:
+                unc_ok += 1
+            else:
+                unc_conf[f"{gs}->{ps or 'NONE'}"] += 1
+                anon_unc_notes.append(
+                    f"Gene#{idx:02d} ({id_kind}, bundle_words={wc}): predicted {ps or 'NONE'}, gold {gs}"
+                )
 
     n_g = max(1, len(inst.gold_genes))
     cw_recall = cat_ok / n_g  # coverage-weighted recall (missing genes score 0)
@@ -511,7 +542,11 @@ def score_cluster_for_stage(
     elif stage == "UPR":
         score = 0.65 * unc_acc + 0.35 * cw_recall
     else:  # PCC
-        score = 0.55 * (1.0 if coh_ok else 0.0) + 0.35 * cw_recall + 0.10 * (0.0 if empty_low_violation else 1.0)
+        score = (
+            0.55 * (1.0 if coh_ok else 0.0)
+            + 0.35 * cw_recall
+            + 0.10 * (0.0 if empty_low_violation else 1.0)
+        )
 
     if abstained:
         score *= 0.15
@@ -527,23 +562,38 @@ def score_cluster_for_stage(
         parts.append("CRITICAL ERROR: named a Low-confidence pathway but left gene lists empty.")
     if stage in ("CAT", "GCR"):
         if cat_conf:
-            parts.append("Category confusion (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common()))
+            parts.append(
+                "Category confusion (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common())
+            )
         if anon_cat_notes:
             parts.append("Anonymized misses: " + "; ".join(anon_cat_notes))
     elif stage == "NPR":
         parts.append(f"Novel-role subclass: {nov_ok}/{nov_tot} ({nov_acc:.2f}).")
         if nov_conf:
-            parts.append("Novel-subclass confusion (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in nov_conf.most_common()))
+            parts.append(
+                "Novel-subclass confusion (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in nov_conf.most_common())
+            )
         if cat_conf:
-            parts.append("Category regressions (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common()))
+            parts.append(
+                "Category regressions (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common())
+            )
     elif stage == "UPR":
         parts.append(f"Uncharacterized subclass: {unc_ok}/{unc_tot} ({unc_acc:.2f}).")
         if unc_conf:
-            parts.append("Unchar-subclass confusion (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in unc_conf.most_common()))
+            parts.append(
+                "Unchar-subclass confusion (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in unc_conf.most_common())
+            )
         if anon_unc_notes:
             parts.append("Anonymized unchar misses: " + "; ".join(anon_unc_notes))
         if cat_conf:
-            parts.append("Category regressions (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common()))
+            parts.append(
+                "Category regressions (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common())
+            )
     else:  # PCC
         if not coh_ok:
             est_frac = sum(1 for gc, _ in inst.gold_genes.values() if gc == "ESTABLISHED") / n_g
@@ -552,7 +602,10 @@ def score_cluster_for_stage(
                 f"(approx {est_frac:.0%} established core + related novel-role members)."
             )
         if cat_conf:
-            parts.append("Category regressions (gold->pred): " + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common()))
+            parts.append(
+                "Category regressions (gold->pred): "
+                + ", ".join(f"{k}:{v}" for k, v in cat_conf.most_common())
+            )
 
     return {
         "score": round(score, 4),
@@ -606,7 +659,9 @@ class StageGEPAAdapter:
         ov.update(candidate)
         return ov
 
-    def run_one(self, inst: ClusterInst, full_overrides: dict[str, str], stage: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    def run_one(
+        self, inst: ClusterInst, full_overrides: dict[str, str], stage: str | None = None
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         sys_prompt = make_cluster_analysis_system_prompt(
             screen_name=inst.screen,
             screen_context_path=inst.context_path,
@@ -630,7 +685,11 @@ class StageGEPAAdapter:
                 break
             except Exception as e:
                 if attempt == 2:
-                    return None, {"score": 0.0, "parse_ok": False, "anon_feedback": f"API error: {e}"}
+                    return None, {
+                        "score": 0.0,
+                        "parse_ok": False,
+                        "anon_feedback": f"API error: {e}",
+                    }
                 time.sleep(2.0 * (attempt + 1))
         parsed = parse_mozzarellm_json(raw_text)
         res = score_cluster_for_stage(inst, parsed, stage or self.stage)
@@ -647,7 +706,9 @@ class StageGEPAAdapter:
         cand_text = candidate.get(self.stage, "")
         ok, reason = validate_candidate_text(cand_text, self.train_genes)
         if not ok:
-            self.rejected_candidates.append({"stage": self.stage, "reason": reason, "excerpt": cand_text[:200]})
+            self.rejected_candidates.append(
+                {"stage": self.stage, "reason": reason, "excerpt": cand_text[:200]}
+            )
             msg = (
                 f"CANDIDATE REJECTED by domain-generality guard: {reason}. "
                 f"Rewrite {self.stage} using concise, pathway-agnostic rules with ZERO gene symbols or pathway names."
@@ -655,7 +716,10 @@ class StageGEPAAdapter:
             outputs = [None] * len(batch)
             scores = [0.0] * len(batch)
             trajs = (
-                [{"inst": inst, "res": {"score": 0.0, "confidence": "", "anon_feedback": msg}} for inst in batch]
+                [
+                    {"inst": inst, "res": {"score": 0.0, "confidence": "", "anon_feedback": msg}}
+                    for inst in batch
+                ]
                 if capture_traces
                 else None
             )
@@ -663,9 +727,11 @@ class StageGEPAAdapter:
 
         full_ov = self._full_overrides(candidate)
         outputs, scores, trajectories = [], [], []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(self.max_workers, max(1, len(batch)))) as ex:
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(self.max_workers, max(1, len(batch)))
+        ) as ex:
             futs = [ex.submit(self.run_one, inst, full_ov) for inst in batch]
-            for inst, fut in zip(batch, futs):
+            for inst, fut in zip(batch, futs, strict=True):
                 parsed, res = fut.result()
                 outputs.append(parsed)
                 scores.append(float(res["score"]))
@@ -690,7 +756,9 @@ class StageGEPAAdapter:
             # Strictly anonymized inputs & outputs (no screen name, no cluster ID, no pathway string!)
             base_in = {
                 "cluster": inst.anon_id,
-                "cluster_type": "coherent_cluster" if inst.role == "scored" else "incoherent_or_control_cluster",
+                "cluster_type": "coherent_cluster"
+                if inst.role == "scored"
+                else "incoherent_or_control_cluster",
                 "n_genes": len(inst.bundle_genes),
             }
             base_out = {
@@ -763,7 +831,11 @@ def _aggregate_cluster_runs(
                 cat_ok += 1
                 c_cat_ok += 1
             if gc == "NOVEL_ROLE" and gs and modal_cat == "NOVEL_ROLE":
-                subs = [r.get("sub_map", {}).get(g, "") for r in runs if r.get("cat_map", {}).get(g) == "NOVEL_ROLE"]
+                subs = [
+                    r.get("sub_map", {}).get(g, "")
+                    for r in runs
+                    if r.get("cat_map", {}).get(g) == "NOVEL_ROLE"
+                ]
                 modal_sub = Counter(subs).most_common(1)[0][0] if subs else ""
                 nov_tot += 1
                 c_nov_tot += 1
@@ -815,7 +887,9 @@ def eval_splits(
 ) -> dict[str, Any]:
     t0 = time.time()
     all_clusters = train_clusters + val_clusters
-    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {(c.screen, c.cluster_id): [] for c in all_clusters}
+    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {
+        (c.screen, c.cluster_id): [] for c in all_clusters
+    }
     work = [(c, r) for r in range(replicates) for c in all_clusters]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         futs = [(c, ex.submit(adapter.run_one, c, full_overrides, "PCC")) for c, _ in work]
@@ -834,7 +908,7 @@ def eval_splits(
         f"coh={f['coherence_frac']} abs={f['abstain_frac']} | "
         f"HELDOUT cat={v['category_frac']} ({v['category_acc']:.4f}) "
         f"nov={v['novel_subclass_frac']} unc={v['unchar_subclass_frac']} "
-        f"coh={v['coherence_frac']} abs={v['abstain_frac']} ({time.time()-t0:.1f}s)",
+        f"coh={v['coherence_frac']} abs={v['abstain_frac']} ({time.time() - t0:.1f}s)",
         flush=True,
     )
     return out
@@ -848,7 +922,9 @@ def score_stage_candidate_replicated(
     replicates: int = 2,
 ) -> dict[str, Any]:
     """Evaluate a stage candidate over N replicates on the 4 train clusters for lock gating."""
-    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {(c.screen, c.cluster_id): [] for c in train_clusters}
+    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {
+        (c.screen, c.cluster_id): [] for c in train_clusters
+    }
     scores_all: list[float] = []
     work = [(c, r) for r in range(replicates) for c in train_clusters]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
@@ -876,7 +952,9 @@ def run_out_of_benchmark_new_screens(
     con = sqlite3.connect(f"file:{affinage_db}?mode=ro", uri=True)
     aff_map = {
         str(g).upper(): (t or "")
-        for g, t in con.execute("SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative").fetchall()
+        for g, t in con.execute(
+            "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative"
+        ).fetchall()
     }
     con.close()
 
@@ -886,7 +964,9 @@ def run_out_of_benchmark_new_screens(
         sr = runs[runs["screen"] == scr].copy()
         sr_all = sr[sr["cell_class"] == "all"] if "cell_class" in sr.columns else sr
         pool_r = sr_all if len(sr_all) else sr
-        pool_r = pool_r.assign(_clen=pool_r["combo"].astype(str).str.len()).sort_values("_clen", ascending=False)
+        pool_r = pool_r.assign(_clen=pool_r["combo"].astype(str).str.len()).sort_values(
+            "_clen", ascending=False
+        )
         rid = str(pool_r.iloc[0]["run_id"])
         ctx_raw = str(pool_r.iloc[0].get("screen_context") or "").strip()
         if not ctx_raw:
@@ -985,7 +1065,7 @@ def run_out_of_benchmark_new_screens(
     results: dict[str, Any] = {"n_clusters": len(selected), "arms": {}}
     for arm_name, ov in candidates.items():
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-            rows = list(ex.map(lambda it: _run_unseen(ov, it), selected))
+            rows = list(ex.map(lambda it, ov=ov: _run_unseen(ov, it), selected))
         tiers = Counter(r.get("confidence", "FAIL") for r in rows)
         no_path = sum(1 for r in rows if r.get("is_no_pathway"))
         empty_low = sum(1 for r in rows if r.get("empty_low_violation"))
@@ -1015,7 +1095,9 @@ def main() -> None:
     ap.add_argument("--reflection-model", default="claude-opus-5-5")
     ap.add_argument("--max-metric-calls", type=int, default=20, help="GEPA budget per stage")
     ap.add_argument("--replicates", type=int, default=3, help="Final eval replicates")
-    ap.add_argument("--lock-replicates", type=int, default=2, help="Train lock-gate replicates per stage")
+    ap.add_argument(
+        "--lock-replicates", type=int, default=2, help="Train lock-gate replicates per stage"
+    )
     ap.add_argument("--eval-only", action="store_true")
     ap.add_argument("--paper-build", type=Path, default=DEFAULT_PAPER_BUILD)
     ap.add_argument("--affinage-db", type=Path, default=DEFAULT_AFFINAGE_DB)
@@ -1031,7 +1113,7 @@ def main() -> None:
     )
 
     refl_lm = make_reflection_lm(args.reflection_model)
-    w0_blank = {k: "" for k in STAGES}
+    w0_blank = dict.fromkeys(STAGES, "")
     shipped = {k: COMPONENTS[k] for k in STAGES}
 
     prompt_path = args.out_dir / "stage_gepa_walkup_prompt.json"
@@ -1043,7 +1125,7 @@ def main() -> None:
     else:
         import gepa
 
-        locked = {k: "" for k in STAGES}
+        locked = dict.fromkeys(STAGES, "")
         stage_log = []
 
         for stage in STAGES:
@@ -1118,7 +1200,11 @@ def main() -> None:
                 cand_abs = int(m["abstain_frac"].split("/")[0])
                 no_cat_reg = m["category_acc"] >= (prior_m["category_acc"] - 0.03)
                 no_abs_reg = cand_abs >= prior_abs
-                if no_cat_reg and no_abs_reg and m["mean_stage_score"] > chosen["metrics"]["mean_stage_score"] + 0.005:
+                if (
+                    no_cat_reg
+                    and no_abs_reg
+                    and m["mean_stage_score"] > chosen["metrics"]["mean_stage_score"] + 0.005
+                ):
                     chosen = gr
 
             locked[stage] = chosen["text"]
@@ -1128,7 +1214,8 @@ def main() -> None:
                 "selected_chars": len(chosen["text"]),
                 "rejected_by_guard": adapter.rejected_candidates,
                 "gate_results": [
-                    {"name": r["name"], "chars": len(r["text"]), "metrics": r["metrics"]} for r in gate_results
+                    {"name": r["name"], "chars": len(r["text"]), "metrics": r["metrics"]}
+                    for r in gate_results
                 ],
                 "task_calls": adapter.n_calls,
             }
@@ -1162,13 +1249,24 @@ def main() -> None:
         )
 
     new_screens: dict[str, Any] = {"n_clusters": 0, "arms": {}}
-    if args.paper_build and args.affinage_db and args.paper_build.exists() and args.affinage_db.exists():
-        print("\n=== Independent Out-of-Benchmark Audit (16 Unseen New-Screen Clusters) ===", flush=True)
+    if (
+        args.paper_build
+        and args.affinage_db
+        and args.paper_build.exists()
+        and args.affinage_db.exists()
+    ):
+        print(
+            "\n=== Independent Out-of-Benchmark Audit (16 Unseen New-Screen Clusters) ===",
+            flush=True,
+        )
         new_screens = run_out_of_benchmark_new_screens(
             args.task_model, arms, args.paper_build, args.affinage_db, n_per_screen=4
         )
     else:
-        print("\n[skip] Out-of-benchmark new-screen audit (pass --paper-build and --affinage-db to enable)", flush=True)
+        print(
+            "\n[skip] Out-of-benchmark new-screen audit (pass --paper-build and --affinage-db to enable)",
+            flush=True,
+        )
 
     summary = {
         "task_model": args.task_model,
