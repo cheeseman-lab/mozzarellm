@@ -17,6 +17,7 @@ Optionally audits generalization on 16 unseen clusters sampled across four new
 optical pooled screens (damavand, kazbek, matterhorn, jannu) when `--paper-build`
 and `--affinage-db` are supplied.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,9 +28,10 @@ import sqlite3
 import sys
 import time
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -110,8 +112,16 @@ def load_cluster_instances() -> tuple[list[ClusterInst], list[ClusterInst]]:
         gg: dict[str, tuple[str, str]] = {}
         for _, row in sub.iterrows():
             g = str(row["gene"]).strip().upper()
-            cc = str(row["consensus_class"]).strip().upper() if pd.notna(row["consensus_class"]) else ""
-            cs = str(row["consensus_subclass"]).strip().upper() if pd.notna(row["consensus_subclass"]) else ""
+            cc = (
+                str(row["consensus_class"]).strip().upper()
+                if pd.notna(row["consensus_class"])
+                else ""
+            )
+            cs = (
+                str(row["consensus_subclass"]).strip().upper()
+                if pd.notna(row["consensus_subclass"])
+                else ""
+            )
             if cc in CLASSES:
                 gg[g] = (cc, cs)
         gold_coh = coh_map.get((screen, str(cid)), "Low" if role == "abstain" else "Medium")
@@ -175,7 +185,11 @@ def extract_gene_calls(parsed: dict[str, Any]) -> tuple[dict[str, str], dict[str
 
 def score_single_cluster(inst: ClusterInst, parsed: dict[str, Any] | None) -> dict[str, Any]:
     if not parsed:
-        return {"score": 0.0, "parse_ok": False, "feedback": "JSON parse failure — output must match schema."}
+        return {
+            "score": 0.0,
+            "parse_ok": False,
+            "feedback": "JSON parse failure — output must match schema.",
+        }
 
     conf = str(parsed.get("pathway_confidence", "")).strip()
     dom = str(parsed.get("dominant_process", "")).strip()
@@ -245,7 +259,9 @@ def score_single_cluster(inst: ClusterInst, parsed: dict[str, Any] | None) -> di
     if unc_misses:
         fb_parts.append("Unchar subclass misses: " + "; ".join(unc_misses[:4]))
     if not coh_ok:
-        fb_parts.append(f"Coherence mismatch: predicted {conf!r}, expected {inst.gold_coherence!r}.")
+        fb_parts.append(
+            f"Coherence mismatch: predicted {conf!r}, expected {inst.gold_coherence!r}."
+        )
 
     return {
         "score": round(score, 4),
@@ -284,7 +300,9 @@ class MozzareLLMGEPAAdapter:
         self.total_output_tokens = 0
         self.n_calls = 0
 
-    def _run_one(self, inst: ClusterInst, candidate: dict[str, str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    def _run_one(
+        self, inst: ClusterInst, candidate: dict[str, str]
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         sys_prompt = make_cluster_analysis_system_prompt(
             screen_name=inst.screen,
             screen_context_path=inst.context_path,
@@ -324,9 +342,11 @@ class MozzareLLMGEPAAdapter:
         import gepa
 
         outputs, scores, trajectories = [], [], []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(self.max_workers, max(1, len(batch)))) as ex:
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(self.max_workers, max(1, len(batch)))
+        ) as ex:
             futs = [ex.submit(self._run_one, inst, candidate) for inst in batch]
-            for inst, fut in zip(batch, futs):
+            for inst, fut in zip(batch, futs, strict=True):
                 parsed, res = fut.result()
                 outputs.append(parsed)
                 scores.append(float(res["score"]))
@@ -348,7 +368,10 @@ class MozzareLLMGEPAAdapter:
         for tr in eval_batch.trajectories or []:
             inst: ClusterInst = tr["inst"]
             res: dict[str, Any] = tr["res"]
-            base_in = {"cluster": f"{inst.screen}/{inst.cluster_id}", "n_genes": len(inst.gold_genes)}
+            base_in = {
+                "cluster": f"{inst.screen}/{inst.cluster_id}",
+                "n_genes": len(inst.gold_genes),
+            }
             base_out = {
                 "dominant_process": res.get("dominant_process", ""),
                 "pathway_confidence": res.get("confidence", ""),
@@ -361,13 +384,15 @@ class MozzareLLMGEPAAdapter:
                     fb = (
                         "Novel subclass misses: " + "; ".join(res.get("nov_misses", []))
                         if res.get("nov_misses")
-                        else f"Novel subclasses accurate ({res.get('nov_ok', 0)}/{res.get('nov_tot', 0)}). " + res["feedback"]
+                        else f"Novel subclasses accurate ({res.get('nov_ok', 0)}/{res.get('nov_tot', 0)}). "
+                        + res["feedback"]
                     )
                 elif comp == "UPR":
                     fb = (
                         "Uncharacterized subclass misses: " + "; ".join(res.get("unc_misses", []))
                         if res.get("unc_misses")
-                        else f"Uncharacterized subclasses accurate ({res.get('unc_ok', 0)}/{res.get('unc_tot', 0)}). " + res["feedback"]
+                        else f"Uncharacterized subclasses accurate ({res.get('unc_ok', 0)}/{res.get('unc_tot', 0)}). "
+                        + res["feedback"]
                     )
                 else:
                     fb = (
@@ -435,13 +460,21 @@ def _aggregate_cluster_runs(
                     c_ok += 1
                 if gc == "NOVEL_ROLE" and gs and mcat == "NOVEL_ROLE":
                     nov_tot += 1
-                    sv = [r.get("sub_map", {}).get(g, "") for r in runs if r.get("cat_map", {}).get(g) == "NOVEL_ROLE"]
+                    sv = [
+                        r.get("sub_map", {}).get(g, "")
+                        for r in runs
+                        if r.get("cat_map", {}).get(g) == "NOVEL_ROLE"
+                    ]
                     msub = Counter(sv).most_common(1)[0][0] if sv else ""
                     if msub == gs:
                         nov_ok += 1
                 if gc == "UNCHARACTERIZED" and gs and mcat == "UNCHARACTERIZED":
                     unc_tot += 1
-                    sv = [r.get("sub_map", {}).get(g, "") for r in runs if r.get("cat_map", {}).get(g) == "UNCHARACTERIZED"]
+                    sv = [
+                        r.get("sub_map", {}).get(g, "")
+                        for r in runs
+                        if r.get("cat_map", {}).get(g) == "UNCHARACTERIZED"
+                    ]
                     msub = Counter(sv).most_common(1)[0][0] if sv else ""
                     if msub == gs:
                         unc_ok += 1
@@ -475,7 +508,9 @@ def eval_prompt_splits(
 ) -> dict[str, Any]:
     t0 = time.time()
     all_clusters = train_clusters + val_clusters
-    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {(c.screen, c.cluster_id): [] for c in all_clusters}
+    all_runs: dict[tuple[str, str], list[dict[str, Any]]] = {
+        (c.screen, c.cluster_id): [] for c in all_clusters
+    }
     work = [(c, r) for r in range(replicates) for c in all_clusters]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         futs = [(c, ex.submit(adapter._run_one, c, candidate)) for c, _ in work]
@@ -492,7 +527,7 @@ def eval_prompt_splits(
         f"  [eval {label}] FULL cat={f['category_frac']} ({f['category_acc']:.4f}) nov={f['novel_subclass_frac']} "
         f"unc={f['unchar_subclass_frac']} coh={f['coherence_frac']} abs={f['abstain_frac']} | "
         f"HELDOUT cat={v['category_frac']} ({v['category_acc']:.4f}) coh={v['coherence_frac']} "
-        f"abs={v['abstain_frac']} ({time.time()-t0:.1f}s)",
+        f"abs={v['abstain_frac']} ({time.time() - t0:.1f}s)",
         flush=True,
     )
     return out
@@ -511,7 +546,12 @@ def run_out_of_benchmark_new_screens(
     runs = pd.read_parquet(paper_build / "runs.parquet")
 
     con = sqlite3.connect(f"file:{affinage_db}?mode=ro", uri=True)
-    aff_map = {str(g).upper(): (t or "") for g, t in con.execute("SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative").fetchall()}
+    aff_map = {
+        str(g).upper(): (t or "")
+        for g, t in con.execute(
+            "SELECT gene, mechanistic_narrative FROM gene_mechanistic_narrative"
+        ).fetchall()
+    }
     con.close()
 
     selected = []
@@ -520,7 +560,9 @@ def run_out_of_benchmark_new_screens(
         sr = runs[runs["screen"] == scr].copy()
         sr_all = sr[sr["cell_class"] == "all"] if "cell_class" in sr.columns else sr
         pool_r = sr_all if len(sr_all) else sr
-        pool_r = pool_r.assign(_clen=pool_r["combo"].astype(str).str.len()).sort_values("_clen", ascending=False)
+        pool_r = pool_r.assign(_clen=pool_r["combo"].astype(str).str.len()).sort_values(
+            "_clen", ascending=False
+        )
         rid = str(pool_r.iloc[0]["run_id"])
         ctx_raw = str(pool_r.iloc[0].get("screen_context") or "").strip()
         if not ctx_raw:
@@ -539,15 +581,23 @@ def run_out_of_benchmark_new_screens(
                 picks.append(cand)
         for row in picks[:n_per_screen]:
             cid = str(row["cluster_id"])
-            glist = sorted(asgn[(asgn["run_id"] == rid) & (asgn["cluster_id"].astype(str) == cid)]["gene"].astype(str).str.upper().unique().tolist())
-            selected.append({
-                "screen": scr,
-                "run_id": rid,
-                "cluster_id": cid,
-                "genes": glist,
-                "screen_context": ctx_dict,
-                "paper_conf": str(row.get("pathway_confidence", "")),
-            })
+            glist = sorted(
+                asgn[(asgn["run_id"] == rid) & (asgn["cluster_id"].astype(str) == cid)]["gene"]
+                .astype(str)
+                .str.upper()
+                .unique()
+                .tolist()
+            )
+            selected.append(
+                {
+                    "screen": scr,
+                    "run_id": rid,
+                    "cluster_id": cid,
+                    "genes": glist,
+                    "screen_context": ctx_dict,
+                    "paper_conf": str(row.get("pathway_confidence", "")),
+                }
+            )
 
     out: dict[str, Any] = {"n_clusters": len(selected), "arms": {}}
     for arm_name, cand in candidates.items():
@@ -555,7 +605,7 @@ def run_out_of_benchmark_new_screens(
         no_pathway = empty_low_named = paper_conf_agree = 0
         gene_covs = []
 
-        def _one(item):
+        def _one(item, cand=cand):
             sys_p = make_cluster_analysis_system_prompt(
                 screen_name=item["screen"],
                 screen_context=item["screen_context"],
@@ -564,7 +614,10 @@ def run_out_of_benchmark_new_screens(
                 mcp=False,
                 component_overrides=cand,
             )
-            lines = [f"Cluster ID: {item['cluster_id']} (screen: {item['screen']}, {len(item['genes'])} genes)", ""]
+            lines = [
+                f"Cluster ID: {item['cluster_id']} (screen: {item['screen']}, {len(item['genes'])} genes)",
+                "",
+            ]
             for g in item["genes"]:
                 nar = aff_map.get(g, "")
                 lines.append(f"- {g}: {nar[:600] if nar else '(no annotation)'}")
@@ -593,14 +646,18 @@ def run_out_of_benchmark_new_screens(
                 elif conf.lower() == "low" and len(cmap) == 0:
                     empty_low_named += 1
                 if not is_np:
-                    gene_covs.append(len(set(cmap) & set(item["genes"])) / max(1, len(item["genes"])))
+                    gene_covs.append(
+                        len(set(cmap) & set(item["genes"])) / max(1, len(item["genes"]))
+                    )
                 if conf.lower() == item["paper_conf"].lower():
                     paper_conf_agree += 1
         out["arms"][arm_name] = {
             "tiers": dict(tiers),
             "no_pathway_count": no_pathway,
             "empty_low_named_violations": empty_low_named,
-            "mean_gene_coverage_on_named": round(float(np.mean(gene_covs)), 4) if gene_covs else 0.0,
+            "mean_gene_coverage_on_named": round(float(np.mean(gene_covs)), 4)
+            if gene_covs
+            else 0.0,
             "agreement_with_paper_conf": f"{paper_conf_agree}/{len(selected)}",
         }
         print(f"  [heldout 4-new-screens | {arm_name}] {out['arms'][arm_name]}", flush=True)
@@ -608,14 +665,30 @@ def run_out_of_benchmark_new_screens(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="GEPA prompt optimization & held-out evaluation for MozzareLLM")
+    ap = argparse.ArgumentParser(
+        description="GEPA prompt optimization & held-out evaluation for MozzareLLM"
+    )
     ap.add_argument("--out-dir", type=Path, default=BENCH_DIR / "outputs" / "gepa_audit")
     ap.add_argument("--task-model", default="claude-sonnet-5")
     ap.add_argument("--reflection-model", default="claude-opus-5-5")
     ap.add_argument("--replicates", type=int, default=3)
-    ap.add_argument("--eval-only", action="store_true", help="Load saved GEPA prompts from --out-dir and skip optimization")
-    ap.add_argument("--paper-build", type=Path, default=None, help="Optional mascarpone data dir for 16-cluster new-screen audit")
-    ap.add_argument("--affinage-db", type=Path, default=None, help="Optional affinage.db for 16-cluster new-screen audit")
+    ap.add_argument(
+        "--eval-only",
+        action="store_true",
+        help="Load saved GEPA prompts from --out-dir and skip optimization",
+    )
+    ap.add_argument(
+        "--paper-build",
+        type=Path,
+        default=None,
+        help="Optional mascarpone data dir for 16-cluster new-screen audit",
+    )
+    ap.add_argument(
+        "--affinage-db",
+        type=Path,
+        default=None,
+        help="Optional affinage.db for 16-cluster new-screen audit",
+    )
     args = ap.parse_args(argv)
 
     import gepa
@@ -627,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
     adapter = MozzareLLMGEPAAdapter(task_model=args.task_model, max_workers=4)
     refl_lm = make_reflection_lm(args.reflection_model)
 
-    w0_blank = {k: "" for k in OPT_COMPONENTS}
+    w0_blank = dict.fromkeys(OPT_COMPONENTS, "")
     shipped = {k: COMPONENTS[k] for k in OPT_COMPONENTS}
 
     w0_path = args.out_dir / "w0_gepa_prompt.json"
@@ -675,7 +748,9 @@ def main(argv: list[str] | None = None) -> int:
         "shipped_gepa": shipped_gepa,
     }
     eval_table = {
-        name: eval_prompt_splits(adapter, cand, train_insts, val_insts, replicates=args.replicates, label=name)
+        name: eval_prompt_splits(
+            adapter, cand, train_insts, val_insts, replicates=args.replicates, label=name
+        )
         for name, cand in cands.items()
     }
     summary: dict[str, Any] = {

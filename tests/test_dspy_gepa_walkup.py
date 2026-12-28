@@ -1,4 +1,5 @@
 """Offline unit tests for benchmarks.workflow.dspy_gepa_walkup (no API / gepa calls)."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -39,7 +40,9 @@ def test_leak_guard_accepts_shipped_components_and_rejects_gene_or_pathway_leaks
     ok_gene, reason_gene = validate_candidate_text("Always mark PCYT1A as NOVEL_ROLE.", train_genes)
     assert not ok_gene and "PCYT1A" in reason_gene
 
-    ok_path, reason_path = validate_candidate_text("If the cluster is nuclear pore complex, call High.", train_genes)
+    ok_path, reason_path = validate_candidate_text(
+        "If the cluster is nuclear pore complex, call High.", train_genes
+    )
     assert not ok_path and "nuclear pore" in reason_path
 
     ok_len, reason_len = validate_candidate_text("x" * 2500, train_genes)
