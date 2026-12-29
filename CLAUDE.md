@@ -26,7 +26,7 @@ and the offline/online prompt benchmark suite.
 
 | Env | Setup | Runs here |
 |---|---|---|
-| `mozzarellm` (Python 3.11) | `conda env create -f environment.yml && conda activate mozzarellm && python -m pip install -e ".[dev]"` | Core package, `ruff`, full offline `pytest`, `examples/analyze_clusters.ipynb` |
+| `mozzarellm` (Python 3.11+) | `python -m pip install -e ".[dev]"` | Core package, `ruff`, full offline `pytest`, `examples/analyze_clusters.ipynb` |
 | `mozzarellm` + `bench` extra | `python -m pip install -e ".[dev,bench]"` | Benchmark plotting (`matplotlib`, `pyyaml`) and optional `gepa` optimization scripts |
 
 ## Verification Commands
@@ -41,7 +41,7 @@ TMPDIR="$PWD/tmp/scratch" python -m pytest
 
 ## Non-Obvious Invariants
 
-- **Single dependency source of truth:** `pyproject.toml` declares all Python dependencies (`[project.optional-dependencies]` for `openai`, `gemini`, `bench`, `dev`). `environment.yml` provisions only `python=3.11` and `pip`.
+- **Single dependency source of truth:** `pyproject.toml` declares all Python dependencies (`[project.optional-dependencies]` for `openai`, `gemini`, `bench`, `dev`).
 - **Repo-local temp files only:** Always set `TMPDIR="$PWD/tmp/scratch"` on shared HPC servers (never system `/tmp`, and never point `TMPDIR` at `./tmp/pytest`, which `pytest` owns via `addopts = "--basetemp=./tmp/pytest"`).
 - **Zero silent source backfill:** In `mozzarellm/pipeline/bundle_builder.py`, `"uniprot"`, `"affinage"`, and `"both"` never silently backfill missing annotations across sources; only explicit `"affinage_then_uniprot"` mixes sources (with per-gene `annotation_source` provenance).
 - **SQLite caches on network FS:** Set `MOZZARELLM_UNIPROT_CACHE` and `MOZZARELLM_AFFINAGE_CACHE` to node-local storage (or `none`) when running concurrent cluster jobs to avoid SQLite corruption on shared filesystems.
