@@ -20,7 +20,7 @@ python -m pip install "mozzarellm @ git+https://github.com/cheeseman-lab/mozzare
 
 Claude models work out of the box; add `[openai]` or `[gemini]` to the requirement for those
 providers (`"mozzarellm[openai] @ git+..."`). For development, clone the repo and run
-`conda env create -f environment.yml && conda activate mozzarellm && python -m pip install -e ".[dev]"`
+`python -m pip install -e ".[dev]"` in a Python 3.11+ environment
 (include `bench` — `python -m pip install -e ".[dev,bench]"` — if running the optional GEPA
 prompt-optimization scripts in `benchmarks/workflow/`).
 

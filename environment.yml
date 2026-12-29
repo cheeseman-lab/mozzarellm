@@ -1,9 +1,0 @@
-name: mozzarellm
-channels:
-  - conda-forge
-dependencies:
-  - python=3.11
-  - pip
-# Python dependencies live in pyproject.toml.
-# After creating the env, install with:
-#   conda activate mozzarellm && python -m pip install -e ".[dev]"
